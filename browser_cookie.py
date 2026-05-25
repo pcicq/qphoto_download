@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import time
 from pathlib import Path
 
@@ -22,7 +23,7 @@ def fetch_qzone_cookie(timeout_seconds: int = 180) -> str:
     except ImportError as exc:
         raise ValueError(
             "当前环境未安装 playwright。请先执行：\n"
-            "conda run -n default python -m pip install playwright"
+            "python -m pip install playwright"
         ) from exc
 
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
@@ -40,6 +41,7 @@ def fetch_qzone_cookie(timeout_seconds: int = 180) -> str:
 
 
 def launch_browser_context(playwright: object) -> object:
+    errors: list[str] = []
     for channel in ("chrome", "msedge", ""):
         try:
             return playwright.chromium.launch_persistent_context(
@@ -48,9 +50,50 @@ def launch_browser_context(playwright: object) -> object:
                 viewport={"width": 1280, "height": 860},
                 **browser_channel_option(channel),
             )
-        except Exception:
-            continue
-    raise ValueError("无法启动浏览器。请安装 Chrome 或 Edge 后重试。")
+        except Exception as exc:
+            errors.append(f"{channel or 'chromium'}: {exc}")
+
+    try:
+        install_playwright_chromium()
+        return playwright.chromium.launch_persistent_context(
+            user_data_dir=str(PROFILE_DIR),
+            headless=False,
+            viewport={"width": 1280, "height": 860},
+        )
+    except Exception as exc:
+        errors.append(f"install chromium: {exc}")
+        detail = "\n".join(errors[-3:])
+        raise ValueError(
+            "无法启动本机浏览器，也无法自动安装 Chromium。请检查网络后重试，或安装 Chrome/Edge。\n"
+            f"{detail}"
+        ) from exc
+
+
+def install_playwright_chromium() -> None:
+    try:
+        from playwright._impl._driver import compute_driver_executable, get_driver_env
+    except ImportError as exc:
+        raise ValueError("当前环境无法调用 Playwright 安装程序。") from exc
+
+    driver_executable, driver_cli = compute_driver_executable()
+    try:
+        completed = subprocess.run(
+            [driver_executable, driver_cli, "install", "chromium"],
+            env=get_driver_env(),
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+    except OSError as exc:
+        raise ValueError(f"启动 Playwright 安装程序失败：{exc}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("自动安装 Chromium 超时。") from exc
+
+    if completed.returncode != 0:
+        output = (completed.stderr or completed.stdout or "").strip()
+        if len(output) > 1000:
+            output = output[-1000:]
+        raise ValueError(f"自动安装 Chromium 失败：{output or completed.returncode}")
 
 
 def browser_channel_option(channel: str) -> dict:
