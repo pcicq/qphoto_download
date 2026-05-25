@@ -229,9 +229,11 @@ class PhotoDownloaderApp(tk.Tk):
         self.cookie = cookie
         self.albums = albums
         self._clear_current_album()
+        self.album_list.configure(state=tk.NORMAL)
         self.album_list.delete(0, tk.END)
         for album in self.albums:
-            self.album_list.insert(tk.END, f"{album.name} ({album.photo_count})")
+            album_name = album.name.strip() or "未命名相册"
+            self.album_list.insert(tk.END, f"{album_name} ({album.photo_count})")
 
         self._set_busy(False)
         self._set_status(f"已加载 {len(self.albums)} 个相册。")
